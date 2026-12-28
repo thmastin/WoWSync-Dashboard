@@ -55,3 +55,4 @@ export * from "./foreverPrices.ts";
 export * from "./mailFlavorPolicy.ts";
 export * from "./mailPlanSettings.ts";
 export * from "./foreverRecipeLearning.ts";
+export * from "./commandDeck.ts";
