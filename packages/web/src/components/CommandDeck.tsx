@@ -1,9 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { CommandDeckPayload, DeckErrandAction, DeckWinSection } from "@wowsync-dashboard/core/commandDeck.ts";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { CommandDeckPayload, DeckErrand, DeckErrandAction, DeckPilot, DeckWinSection } from "@wowsync-dashboard/core/commandDeck.ts";
 import { fetchCommandDeck, describeApiError } from "../api.ts";
-import { formatAgeSeconds, formatCopper } from "../format.ts";
-import { DECK_POLL_MS, deckIsEmpty, evidenceLabel, formatDeckDelta, sessionHeadline, shouldPoll } from "../commandDeckView.ts";
+import { formatAgeSeconds } from "../format.ts";
+import {
+  DECK_POLL_MS,
+  bagGauge,
+  classColor,
+  coinParts,
+  deckIsEmpty,
+  errandStopFor,
+  evidenceLabel,
+  formatDeckDelta,
+  formatSpan,
+  sessionHeadline,
+  shouldPoll,
+  type ErrandStop,
+} from "../commandDeckView.ts";
+import { VERSION_LABELS, WOW_VERSIONS } from "../versions.ts";
 import type { VersionOrUnknown } from "../types.ts";
+import "../commandDeck.css";
 
 interface Props {
   version: VersionOrUnknown;
@@ -11,11 +26,34 @@ interface Props {
   refreshTick: number;
   onPin: (identityKey: string | undefined) => void;
   onOpenCharacter: (identityKey: string) => void;
+  onExit: () => void;
+  onSwitchVersion: (version: VersionOrUnknown) => void;
 }
 
-function Evidence({ state }: { state: string | undefined }) {
+const DECK_VERSION_ORDER = ["forever", "classic-era", "tbc-anniversary", "retail"].filter((v) => (WOW_VERSIONS as readonly string[]).includes(v)) as typeof WOW_VERSIONS;
+const VERSION_PILL: Record<string, string> = { forever: "Forever", "classic-era": "Classic Era", "tbc-anniversary": "TBC", retail: "Retail" };
+
+function Pip({ state }: { state: string | undefined }) {
   const label = evidenceLabel(state);
-  return <span className={`deck-evidence deck-evidence-${label.toLowerCase()}`}>{label}</span>;
+  return (
+    <span className={`cd-pip cd-pip-${label.toLowerCase()}`} title={`Evidence: ${label}`}>
+      <i aria-hidden="true" />
+      {label.replace("_", " ")}
+    </span>
+  );
+}
+
+function Coins({ copper, signed }: { copper: number; signed?: "up" | "down" | "flat" }) {
+  const parts = coinParts(copper);
+  const prefix = signed === "up" ? "+" : signed === "down" || parts.negative ? "−" : "";
+  return (
+    <span className="cd-coins">
+      {prefix}
+      {parts.gold > 0 && <><b className="cd-g">{parts.gold.toLocaleString()}</b><em className="cd-g">g</em></>}
+      {(parts.gold > 0 || parts.silver > 0) && <><b className="cd-s">{parts.silver}</b><em className="cd-s">s</em></>}
+      <b className="cd-c">{parts.copper}</b><em className="cd-c">c</em>
+    </span>
+  );
 }
 
 function useNowSeconds(): number {
@@ -27,7 +65,7 @@ function useNowSeconds(): number {
   return now;
 }
 
-export function CommandDeck({ version, pinnedIdentityKey, refreshTick, onPin, onOpenCharacter }: Props) {
+export function CommandDeck({ version, pinnedIdentityKey, refreshTick, onPin, onOpenCharacter, onExit, onSwitchVersion }: Props) {
   const [payload, setPayload] = useState<CommandDeckPayload | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
@@ -64,16 +102,16 @@ export function CommandDeck({ version, pinnedIdentityKey, refreshTick, onPin, on
   }, [key, version, pinnedIdentityKey, refreshTick, tick]);
 
   useEffect(() => {
-    const id = window.setInterval(() => {
+    const refreshIfVisible = () => {
       if (shouldPoll(document.hidden)) setTick((t) => t + 1);
-    }, DECK_POLL_MS);
-    const onVisible = () => {
-      if (!document.hidden) setTick((t) => t + 1);
     };
-    document.addEventListener("visibilitychange", onVisible);
+    const id = window.setInterval(refreshIfVisible, DECK_POLL_MS);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
     return () => {
       window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
     };
   }, []);
 
@@ -81,7 +119,7 @@ export function CommandDeck({ version, pinnedIdentityKey, refreshTick, onPin, on
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      window.setTimeout(() => setCopied(false), 2200);
     } catch {
       setCopied(false);
     }
@@ -89,295 +127,420 @@ export function CommandDeck({ version, pinnedIdentityKey, refreshTick, onPin, on
 
   const active = payload?.active;
   const syncedAt = active?.lastObservedAt;
+  const pinned = payload?.selection.mode === "PINNED" && payload.selection.pinMatched;
 
   return (
-    <section className="command-deck" aria-label="Command Deck">
-      <div className="deck-topbar">
-        <div className="deck-follow">
+    <div className="cd-root">
+      <header className="cd-rail">
+        <div className="cd-rail-left">
+          <button type="button" className="cd-exit" onClick={onExit}>← Dashboard</button>
+          <span className="cd-brand">COMMAND<b>DECK</b></span>
+          <nav className="cd-versions" aria-label="WoW version">
+            {DECK_VERSION_ORDER.map((v) => (
+              <button
+                key={v}
+                type="button"
+                className={v === version ? "cd-vpill active" : "cd-vpill"}
+                aria-pressed={v === version}
+                title={VERSION_LABELS[v]}
+                onClick={() => { if (v !== version) onSwitchVersion(v); }}
+              >
+                {VERSION_PILL[v] ?? VERSION_LABELS[v]}
+              </button>
+            ))}
+          </nav>
+        </div>
+        <div className="cd-rail-right">
           <button
             type="button"
-            className={autoFollow ? "deck-toggle on" : "deck-toggle"}
+            className={autoFollow ? "cd-follow on" : "cd-follow"}
             aria-pressed={autoFollow}
             onClick={() => onPin(undefined)}
             title="Lock onto whichever character synced most recently"
           >
-            Auto-follow {autoFollow ? "on" : "off"}
+            <i aria-hidden="true" />
+            Auto-follow {autoFollow ? "ON" : "OFF"}
           </button>
-          <label className="deck-picker">
-            <span className="muted">Character</span>
-            <select
-              value={pinnedIdentityKey ?? ""}
-              onChange={(e) => onPin(e.target.value || undefined)}
-              aria-label="Pin a character"
-            >
-              <option value="">Auto-follow newest sync</option>
-              {(payload?.roster ?? []).map((entry) => (
-                <option key={entry.identityKey} value={entry.identityKey}>
-                  {entry.displayName} · {entry.realm}{entry.level !== undefined ? ` · L${entry.level}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            className="cd-select"
+            value={pinnedIdentityKey ?? ""}
+            onChange={(e) => onPin(e.target.value || undefined)}
+            aria-label="Pin a character"
+          >
+            <option value="">Newest sync (auto)</option>
+            {(payload?.roster ?? []).map((entry) => (
+              <option key={entry.identityKey} value={entry.identityKey}>
+                {entry.displayName} · {entry.realm}{entry.level !== undefined ? ` · L${entry.level}` : ""}
+              </option>
+            ))}
+          </select>
+          <div className={`cd-sync cd-sync-${active?.freshness ?? "unknown"}`} title={loading ? "Refreshing" : undefined}>
+            <i className={loading ? "cd-dot loading" : "cd-dot"} aria-hidden="true" />
+            <span>{syncedAt !== undefined ? `synced ${formatAgeSeconds(now - syncedAt)}` : "sync unknown"}</span>
+          </div>
+          <button type="button" className="cd-refresh" onClick={() => setTick((t) => t + 1)} aria-label="Refresh" title="Refresh">⟳</button>
         </div>
-        <div className="deck-sync">
-          <span className={`deck-freshness deck-freshness-${active?.freshness ?? "unknown"}`}>
-            {syncedAt !== undefined ? `Last synced ${formatAgeSeconds(now - syncedAt)}` : "Last synced: unknown"}
-          </span>
-          <button type="button" onClick={() => setTick((t) => t + 1)} disabled={loading}>
-            {loading && payload ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-      </div>
+      </header>
 
-      {payload?.selection.note && <p className="deck-note">{payload.selection.note}</p>}
-      {error && <p className="deck-error" role="alert">{error}{payload ? " Showing the last successful load." : ""}</p>}
+      {payload?.selection.note && <p className="cd-banner warn">{payload.selection.note}</p>}
+      {error && <p className="cd-banner bad" role="alert">{error}{payload ? " Showing the last successful load." : ""}</p>}
 
-      {!payload && !error && <p className="muted">Loading Command Deck…</p>}
+      {!payload && !error && <div className="cd-empty"><p>Acquiring telemetry…</p></div>}
       {payload && deckIsEmpty(payload) && (
-        <div className="deck-card">
-          <h2>No characters yet</h2>
-          <p className="muted">{payload.reason ?? "Nothing has been imported for this version."}</p>
+        <div className="cd-empty">
+          <span className="cd-kicker">NO SIGNAL</span>
+          <h1>No characters in {VERSION_LABELS[version] ?? version}</h1>
+          <p>{payload.reason ?? "Nothing has been imported for this version."}</p>
         </div>
       )}
 
       {payload && active && (
-        <div className="deck-grid">
-          <article className="deck-card deck-pilot">
-            <header className="deck-card-head">
-              <h2>Active Pilot</h2>
-              <span className="muted">{payload.selection.mode === "PINNED" && payload.selection.pinMatched ? "Pinned" : "Auto-follow"}</span>
-            </header>
-            <div className="deck-pilot-name">{active.displayName}</div>
-            <div className="muted">{[active.realm, active.faction, active.class, active.level !== undefined ? `Level ${active.level}` : "Level unknown"].filter(Boolean).join(" · ")}</div>
-            <dl className="deck-stats">
+        <>
+          <HeroBand pilot={active} pinned={!!pinned} onOpenCharacter={onOpenCharacter} />
+          <main className="cd-split">
+            <div className="cd-col cd-col-ops">
+              <SessionPanel session={payload.session} />
+              <ErrandPanel errand={payload.errand} copied={copied} onCopy={copyPlan} />
+            </div>
+            <div className="cd-col cd-col-intel">
+              <WaitingPanel waiting={payload.waiting} />
+              <PulsePanel pulse={payload.pulse} now={now} onOpenCharacter={onOpenCharacter} />
+            </div>
+          </main>
+        </>
+      )}
+    </div>
+  );
+}
+
+function HeroBand({ pilot, pinned, onOpenCharacter }: { pilot: DeckPilot; pinned: boolean; onOpenCharacter: (k: string) => void }) {
+  const gauge = bagGauge(pilot.bags);
+  const color = classColor(pilot.class);
+  const loc = pilot.location;
+  const zone = loc.state === "UNKNOWN" ? undefined : loc.zone;
+  const subzone = loc.state === "UNKNOWN" ? undefined : loc.subzone && loc.subzone !== loc.zone ? loc.subzone : undefined;
+  return (
+    <section className="cd-hero" style={{ ["--class" as string]: color } as CSSProperties} aria-label="Active pilot">
+      <div className="cd-hero-id">
+        <div className="cd-kicker">ACTIVE PILOT <span className="cd-mode">{pinned ? "PINNED" : "AUTO-FOLLOW"}</span></div>
+        <div className="cd-hero-name-row">
+          <h1 className="cd-hero-name">{pilot.displayName}</h1>
+          <span className="cd-level">{pilot.level !== undefined ? <><small>LVL</small>{pilot.level}</> : <><small>LVL</small>?</>}</span>
+        </div>
+        <div className="cd-hero-meta">
+          {[pilot.realm, pilot.faction, pilot.class ? titleCase(pilot.class) : undefined].filter(Boolean).map((part, i) => (
+            <span key={i}>{part}</span>
+          ))}
+        </div>
+        <div className="cd-hero-zone">
+          <span className="cd-zone-label">ZONE</span>
+          {zone ? <strong>{zone}</strong> : <strong className="cd-unknown">Unknown</strong>}
+          {subzone && <span className="cd-subzone">{subzone}</span>}
+          {loc.state === "LAST_SEEN" && <Pip state="LAST_SEEN" />}
+        </div>
+        <button type="button" className="cd-detail" onClick={() => onOpenCharacter(pilot.identityKey)}>Character detail →</button>
+      </div>
+
+      <div className="cd-hero-gold">
+        <div className="cd-kicker">GOLD <Pip state={pilot.gold.state} /></div>
+        {pilot.gold.state === "UNKNOWN" || pilot.gold.value === undefined
+          ? <div className="cd-big cd-unknown">UNKNOWN</div>
+          : <div className="cd-big"><Coins copper={pilot.gold.value} /></div>}
+      </div>
+
+      <div className={`cd-hero-bags cd-bags-${gauge.pressure.toLowerCase()}`}>
+        <div className="cd-kicker">BAGS {gauge.state === "UNKNOWN" ? <Pip state="UNKNOWN" /> : <span className={`cd-pressure cd-pressure-${gauge.pressure.toLowerCase()}`}>{gauge.pressure === "TIGHT" ? `TIGHT ≤${gauge.threshold ?? "?"}` : "OK"}</span>}</div>
+        {gauge.state === "KNOWN" ? (
+          <>
+            <div className="cd-big"><b>{gauge.free}</b><small> free</small><span className="cd-of"> / {gauge.total}</span></div>
+            <div className="cd-gauge" role="meter" aria-valuemin={0} aria-valuemax={gauge.total} aria-valuenow={gauge.used} aria-label="Bag slots used">
+              <div className="cd-gauge-used" style={{ width: `${gauge.usedPercent}%` }} />
+              {gauge.threshold !== undefined && gauge.total !== undefined && (
+                <div className="cd-gauge-threshold" style={{ left: `${Math.max(0, Math.min(100, ((gauge.total - gauge.threshold) / gauge.total) * 100))}%` }} title={`Tight at ${gauge.threshold} free slots`} />
+              )}
+            </div>
+            <div className="cd-gauge-legend"><span>{gauge.used} used</span><span>{gauge.usedPercent}% full</span></div>
+          </>
+        ) : (
+          <>
+            <div className="cd-big cd-unknown">UNKNOWN</div>
+            <div className="cd-gauge cd-gauge-unknown" aria-label="Bag slots unknown" />
+            <div className="cd-gauge-legend"><span>bag slots not observed</span></div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function titleCase(value: string): string {
+  return value.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+}
+
+function PanelHead({ index, title, state, aside }: { index: string; title: string; state?: string; aside?: ReactNode }) {
+  return (
+    <header className="cd-panel-head">
+      <span className="cd-index">{index}</span>
+      <h2>{title}</h2>
+      <span className="cd-head-right">{aside}{state !== undefined && <Pip state={state} />}</span>
+    </header>
+  );
+}
+
+function Stat({ label, change, money, note }: { label: string; change: { state: string; delta?: number; from?: number; to?: number } | undefined; money?: boolean; note?: string }) {
+  const formatted = formatDeckDelta(change, String);
+  const compared = change?.state === "COMPARED" && change.delta !== undefined;
+  return (
+    <div className={`cd-stat cd-tone-${formatted.tone}`}>
+      <span className="cd-stat-label">{label}</span>
+      <strong className="cd-stat-value">
+        {!compared ? formatted.text
+          : change!.delta === 0 ? "±0"
+          : money ? <Coins copper={change!.delta!} signed={change!.delta! > 0 ? "up" : "down"} />
+          : formatted.text}
+      </strong>
+      {compared && change!.from !== undefined && change!.to !== undefined && !money && (
+        <span className="cd-stat-range">{change!.from.toLocaleString()} → {change!.to.toLocaleString()}</span>
+      )}
+      {note && <span className="cd-stat-note">{note}</span>}
+    </div>
+  );
+}
+
+function SessionPanel({ session }: { session: CommandDeckPayload["session"] }) {
+  const compared = session?.state === "COMPARED";
+  const levelUp = (session?.level?.delta ?? 0) > 0 && (session?.xp?.delta ?? 0) < 0;
+  return (
+    <section className="cd-panel">
+      <PanelHead index="01" title="Session Telemetry" state={session?.evidence ?? "UNKNOWN"} aside={<span className="cd-head-note">{sessionHeadline(session)}</span>} />
+      {compared ? (
+        <>
+          <div className="cd-stats">
+            <Stat label="LEVEL" change={session!.level} />
+            <Stat label="XP" change={session!.xp} note={levelUp ? "reset on level-up" : undefined} />
+            <Stat label="GOLD" change={session!.goldCopper} money />
+            <Stat label="FREE BAGS" change={session!.bagFreeSlots} />
+            <div className="cd-stat cd-stat-window">
+              <span className="cd-stat-label">WINDOW</span>
+              <strong className="cd-stat-value">{session!.elapsedSeconds !== undefined ? formatSpan(session!.elapsedSeconds) : "—"}</strong>
+              <span className="cd-stat-range">{session!.snapshotsInSession ?? "?"} snap{session!.snapshotsInSession === 1 ? "" : "s"}</span>
+              <span className="cd-stat-range">#{session!.from?.snapshotId} → #{session!.to?.snapshotId}</span>
+            </div>
+          </div>
+          <dl className="cd-feed">
+            {session!.location && (
               <div>
                 <dt>Location</dt>
-                <dd>
-                  {active.location.state === "UNKNOWN" ? "Unknown" : [active.location.zone, active.location.subzone && active.location.subzone !== active.location.zone ? active.location.subzone : undefined].filter(Boolean).join(" · ") || "Unknown"}
-                  {active.location.state === "LAST_SEEN" && <> <Evidence state="LAST_SEEN" /></>}
-                </dd>
+                <dd>{session!.location.state !== "COMPARED" ? <span className="cd-unknown">{session!.location.state.toLowerCase().replace(/_/g, " ")}</span>
+                  : session!.location.changed ? <>{session!.location.fromZone ?? "?"} <span className="cd-arrow">→</span> {session!.location.toZone ?? "?"}</> : <span className="cd-dim">unchanged</span>}</dd>
               </div>
-              <div>
-                <dt>Gold</dt>
-                <dd>{active.gold.state === "UNKNOWN" || active.gold.value === undefined ? "Unknown" : formatCopper(active.gold.value)} <Evidence state={active.gold.state} /></dd>
-              </div>
-              <div>
-                <dt>Bags</dt>
-                <dd>
-                  {active.bags.pressure === "UNKNOWN" || active.bags.freeSlots === undefined || active.bags.totalSlots === undefined
-                    ? "Unknown"
-                    : `${active.bags.freeSlots} free of ${active.bags.totalSlots}`}
-                  {active.bags.pressure !== "UNKNOWN" && (
-                    <span className={active.bags.pressure === "TIGHT" ? "deck-pill warn" : "deck-pill ok"}>
-                      {active.bags.pressure === "TIGHT" ? `Tight (≤${active.bags.pressureThreshold})` : "OK"}
-                    </span>
-                  )}
-                  {active.bags.pressure === "UNKNOWN" && <> <Evidence state="UNKNOWN" /></>}
-                </dd>
-              </div>
-            </dl>
-            <button type="button" className="deck-link" onClick={() => onOpenCharacter(active.identityKey)}>Open character detail →</button>
-          </article>
-
-          <SessionCard session={payload.session} />
-          <ErrandCard errand={payload.errand} copied={copied} onCopy={copyPlan} />
-          <WaitingCard waiting={payload.waiting} />
-
-          <article className="deck-card deck-pulse">
-            <header className="deck-card-head">
-              <h2>Recent Account Pulse</h2>
-              <Evidence state="DERIVED" />
-            </header>
-            {payload.pulse.length === 0 ? (
-              <p className="muted">No recent changes recorded for this version.</p>
-            ) : (
-              <ul className="deck-list">
-                {payload.pulse.map((item, index) => (
-                  <li key={`${item.identityKey}-${item.observedAt ?? index}`}>
-                    <button type="button" className="deck-link" onClick={() => onOpenCharacter(item.identityKey)}>{item.characterName}</button>
-                    <span className="muted"> · {item.realm}</span>
-                    <span> — {item.summary.join(", ")}</span>
-                    <span className="muted"> · {item.observedAt !== undefined ? formatAgeSeconds(now - item.observedAt) : "time unknown"}</span>
-                  </li>
-                ))}
-              </ul>
             )}
-          </article>
+            <FeedList label="Looted" list={session!.newItems} render={(item) => <>{item.name ?? item.itemRef ?? "item"} <b className="cd-qty">+{item.deltaQty}</b></>} />
+            <FeedList label="Spells" list={session!.newSpells} render={(item) => <>{item.name}{item.detail ? <span className="cd-dim"> {item.detail}</span> : null}</>} />
+            <QuestFeed quests={session!.quests} />
+          </dl>
+        </>
+      ) : (
+        <div className="cd-quiet">
+          <span className="cd-quiet-mark" aria-hidden="true">◌</span>
+          <div>
+            <strong>{session?.state === "NO_SNAPSHOT" ? "No snapshots yet" : "Single snapshot"}</strong>
+            <p>{session?.reason ?? "No comparison available."}</p>
+          </div>
         </div>
       )}
     </section>
   );
 }
 
-function Delta({ label, change, money }: { label: string; change: { state: string; delta?: number } | undefined; money?: boolean }) {
-  const formatted = formatDeckDelta(change, money ? (v) => formatCopper(v) : String);
-  return (
-    <div className="deck-delta">
-      <span className="muted">{label}</span>
-      <strong className={`deck-tone-${formatted.tone}`}>{formatted.text}</strong>
-    </div>
-  );
-}
-
-function SessionCard({ session }: { session: CommandDeckPayload["session"] }) {
-  return (
-    <article className="deck-card">
-      <header className="deck-card-head">
-        <h2>Session Delta</h2>
-        <Evidence state={session?.evidence ?? "UNKNOWN"} />
-      </header>
-      <p className="deck-sub">{sessionHeadline(session)}</p>
-      {session?.state === "COMPARED" ? (
-        <>
-          <div className="deck-deltas">
-            <Delta label="Level" change={session.level} />
-            <Delta label="XP" change={session.xp} />
-            <Delta label="Gold" change={session.goldCopper} money />
-            <Delta label="Free bag slots" change={session.bagFreeSlots} />
-          </div>
-          {(session.level?.delta ?? 0) > 0 && (session.xp?.delta ?? 0) < 0 && (
-            <p className="muted deck-foot">XP dropped because the character levelled; the XP bar restarted.</p>
-          )}
-          {session.location && (
-            <p className="deck-line">
-              <span className="muted">Location: </span>
-              {session.location.state !== "COMPARED" ? session.location.state.toLowerCase().replace(/_/g, " ")
-                : session.location.changed ? `${session.location.fromZone ?? "?"} → ${session.location.toZone ?? "?"}` : "unchanged"}
-            </p>
-          )}
-          <QuestLines quests={session.quests} />
-          <ListLine label="New bag items" list={session.newItems} render={(item) => `${item.name ?? item.itemRef ?? "item"} +${item.deltaQty}`} />
-          <ListLine label="New spells" list={session.newSpells} render={(item) => `${item.name}${item.detail ? ` (${item.detail})` : ""}`} />
-          <p className="muted deck-foot">Compared snapshot #{session.from?.snapshotId} → #{session.to?.snapshotId}.</p>
-        </>
-      ) : (
-        <p className="muted">{session?.reason ?? "No comparison available."}</p>
-      )}
-    </article>
-  );
-}
-
-function QuestLines({ quests }: { quests: NonNullable<CommandDeckPayload["session"]>["quests"] }) {
-  if (!quests) return null;
-  return (
-    <div className="deck-line">
-      <span className="muted">Quests: </span>
-      {quests.activeTo !== undefined && quests.activeFrom !== undefined
-        ? `active ${quests.activeFrom} → ${quests.activeTo}`
-        : "active log unknown"}
-      {quests.newlyCompleted !== undefined && <>; turned in (completed history) {quests.newlyCompleted.length}</>}
-      {quests.leftActiveLog && quests.leftActiveLog.length > 0 && <>; left log: {quests.leftActiveLog.map((q) => q.name).join(", ")}</>}
-      {quests.newActive && quests.newActive.length > 0 && <>; newly active: {quests.newActive.map((q) => q.name).join(", ")}</>}
-      {quests.reason && <span className="muted"> — {quests.reason}</span>}
-    </div>
-  );
-}
-
-function ListLine<T>({ label, list, render }: { label: string; list: { state: string; items?: T[]; reason?: string } | undefined; render: (item: T) => string }) {
+function FeedList<T>({ label, list, render }: { label: string; list: { state: string; items?: T[]; reason?: string } | undefined; render: (item: T) => ReactNode }) {
   if (!list) return null;
   return (
-    <div className="deck-line">
-      <span className="muted">{label}: </span>
-      {list.items === undefined ? <span>{list.state.toLowerCase().replace(/_/g, " ")}{list.reason ? ` — ${list.reason}` : ""}</span>
-        : list.items.length === 0 ? "none" : list.items.map(render).join(", ")}
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        {list.items === undefined ? <span className="cd-unknown" title={list.reason}>{list.state.toLowerCase().replace(/_/g, " ")}</span>
+          : list.items.length === 0 ? <span className="cd-dim">none</span>
+          : <span className="cd-tags">{list.items.map((item, i) => <span key={i} className="cd-tag">{render(item)}</span>)}</span>}
+      </dd>
     </div>
   );
 }
 
-const KIND_LABEL: Record<DeckErrandAction["kind"], string> = { VENDOR: "Vendor", MAIL: "Mail", POUCH: "Spare bag", GEAR_MAIL: "Gear mail", UNDETERMINED: "Undetermined" };
-
-function ErrandCard({ errand, copied, onCopy }: { errand: CommandDeckPayload["errand"]; copied: boolean; onCopy: (text: string) => void }) {
-  const plan = errand?.bagPlan;
+function QuestFeed({ quests }: { quests: NonNullable<CommandDeckPayload["session"]>["quests"] }) {
+  if (!quests) return null;
+  const activeKnown = quests.activeTo !== undefined && quests.activeFrom !== undefined;
   return (
-    <article className="deck-card">
-      <header className="deck-card-head">
-        <h2>Next Town / Errand Stop</h2>
-        <Evidence state={errand?.state ?? "UNKNOWN"} />
-      </header>
-      {!errand || errand.state === "UNKNOWN" ? (
-        <p className="muted">{errand?.reason ?? "No errand plan available."}</p>
-      ) : errand.actions.length === 0 ? (
-        <p className="muted">No vendor or mail actions from the current plan.</p>
-      ) : (
-        <ul className="deck-list">
-          {errand.actions.map((action, index) => (
-            <li key={index}>
-              <span className={`deck-pill ${action.kind === "VENDOR" ? "warn" : "ok"}`}>{KIND_LABEL[action.kind]}</span>{" "}
-              {action.quantity !== undefined ? `${action.quantity}× ` : ""}{action.name ?? (action.itemId !== undefined ? `item ${action.itemId}` : "item")}
-              {action.recipient && <> → {action.recipient.mailName ?? action.recipient.name ?? "recipient unknown"}</>}
-            </li>
-          ))}
+    <div>
+      <dt>Quests</dt>
+      <dd>
+        {quests.state === "UNKNOWN" && !activeKnown && quests.newlyCompleted === undefined ? (
+          <span className="cd-unknown" title={quests.reason}>unknown</span>
+        ) : (
+          <span className="cd-quest-bits">
+            <span>{activeKnown ? <>active <b>{quests.activeFrom}</b> → <b>{quests.activeTo}</b></> : <span className="cd-unknown">active log unknown</span>}</span>
+            {quests.newlyCompleted !== undefined && <span>turned in <b>{quests.newlyCompleted.length}</b></span>}
+            {quests.leftActiveLog && quests.leftActiveLog.length > 0 && <span>left log: {quests.leftActiveLog.map((q) => q.name).join(", ")}</span>}
+            {quests.newActive && quests.newActive.length > 0 && <span>newly active: {quests.newActive.map((q) => q.name).join(", ")}</span>}
+          </span>
+        )}
+        {quests.reason && (quests.state !== "UNKNOWN" || activeKnown) && <div className="cd-dim cd-small">{quests.reason}</div>}
+      </dd>
+    </div>
+  );
+}
+
+const STOP_LABEL: Record<ErrandStop, string> = { VENDOR: "Vendor", MAILBOX: "Mailbox", BAGS_GEAR: "Bags & Gear" };
+const STOP_GLYPH: Record<ErrandStop, string> = { VENDOR: "◆", MAILBOX: "✉", BAGS_GEAR: "▣" };
+const KIND_NOTE: Partial<Record<DeckErrandAction["kind"], string>> = { POUCH: "spare bag", GEAR_MAIL: "gear" };
+
+function ErrandPanel({ errand, copied, onCopy }: { errand: DeckErrand | undefined; copied: boolean; onCopy: (text: string) => void }) {
+  const plan = errand?.bagPlan;
+  const stops: ErrandStop[] = ["VENDOR", "MAILBOX", "BAGS_GEAR"];
+  const grouped = new Map<ErrandStop, DeckErrandAction[]>(stops.map((s) => [s, []]));
+  for (const action of errand?.actions ?? []) grouped.get(errandStopFor(action.kind))!.push(action);
+  const unknown = !errand || errand.state === "UNKNOWN";
+  return (
+    <section className="cd-panel">
+      <PanelHead index="02" title="Next Town / Errand Stop" state={errand?.state ?? "UNKNOWN"} aside={errand?.buildVerification && errand.buildVerification !== "VERIFIED" ? <span className="cd-head-note warn">unverified build</span> : undefined} />
+      {errand && errand.attention.length > 0 && (
+        <ul className="cd-alerts">
+          {errand.attention.map((reason, index) => <li key={index}><span aria-hidden="true">▲</span>{reason.text}</li>)}
         </ul>
       )}
-      {errand && (
-        <p className="muted deck-foot">
-          Keep {errand.counts.keep} · undetermined {errand.counts.undetermined}
-          {errand.buildVerification && errand.buildVerification !== "VERIFIED" ? " · unverified build" : ""}
-        </p>
+      {unknown ? (
+        <div className="cd-quiet"><span className="cd-quiet-mark" aria-hidden="true">◌</span><div><strong>Errand plan unavailable</strong><p>{errand?.reason ?? "No errand plan available."}</p></div></div>
+      ) : (
+        <div className="cd-stops">
+          {stops.map((stop) => {
+            const rows = grouped.get(stop)!;
+            return (
+              <div key={stop} className={rows.length ? "cd-stop" : "cd-stop cd-stop-empty"}>
+                <div className="cd-stop-head">
+                  <span className="cd-stop-glyph" aria-hidden="true">{STOP_GLYPH[stop]}</span>
+                  <span className="cd-stop-name">{STOP_LABEL[stop]}</span>
+                  <span className="cd-count">{rows.length}</span>
+                </div>
+                {rows.length > 0 && (
+                  <ul className="cd-stop-rows">
+                    {rows.map((action, index) => (
+                      <li key={index}>
+                        <span className="cd-qty">{action.quantity !== undefined ? `${action.quantity}×` : "?×"}</span>
+                        <span className="cd-item">{action.name ?? (action.itemId !== undefined ? `item ${action.itemId}` : "item")}</span>
+                        {KIND_NOTE[action.kind] && <span className="cd-kind">{KIND_NOTE[action.kind]}</span>}
+                        {action.recipient && <span className="cd-recipient">→ {action.recipient.mailName ?? action.recipient.name ?? "recipient unknown"}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+          {errand!.actions.length === 0 && <p className="cd-dim cd-small cd-stops-note">No vendor or mail actions from the current plan.</p>}
+        </div>
+      )}
+      {errand && !unknown && (
+        <div className="cd-errand-foot">
+          <span>keep <b>{errand.counts.keep}</b></span>
+          <span>undetermined <b>{errand.counts.undetermined}</b></span>
+        </div>
       )}
       {errand && errand.undetermined.length > 0 && (
-        <details className="deck-details">
+        <details className="cd-details">
           <summary>Undetermined ({errand.counts.undetermined})</summary>
-          <ul className="deck-list">
-            {errand.undetermined.map((row, index) => <li key={index}>{row.name ?? "item"}<span className="muted"> — {row.reason ?? "reason unknown"}</span></li>)}
+          <ul>
+            {errand.undetermined.map((row, index) => <li key={index}><span>{row.name ?? "item"}</span><span className="cd-dim">{row.reason ?? "reason unknown"}</span></li>)}
           </ul>
         </details>
       )}
-      {errand && errand.attention.length > 0 && (
-        <ul className="deck-list deck-attention">
-          {errand.attention.map((reason, index) => <li key={index}>⚠ {reason.text}</li>)}
-        </ul>
-      )}
       {plan?.text && (
-        <div className="deck-bagplan">
-          <div className="deck-card-head">
-            <span>BAGPLAN_V1{plan.state === "PARTIAL" ? " (partial)" : ""}</span>
-            <button type="button" onClick={() => onCopy(plan.text!)}>{copied ? "Copied" : "Copy"}</button>
+        <div className="cd-bagplan">
+          <div className="cd-bagplan-head">
+            <span className="cd-bagplan-title">BAGPLAN_V1{plan.state === "PARTIAL" ? " · partial" : ""}</span>
+            <span className="cd-dim cd-small">{plan.lineCount} line{plan.lineCount === 1 ? "" : "s"}</span>
+            <button type="button" className={copied ? "cd-copy done" : "cd-copy"} onClick={() => onCopy(plan.text!)}>{copied ? "Copied ✓" : "Copy BAGPLAN_V1"}</button>
           </div>
           <pre>{plan.text}</pre>
-          {plan.omitted.length > 0 && <p className="muted">{plan.omitted.length} action(s) omitted: {plan.omitted.map((o) => `${o.name ?? "item"} (${o.reason})`).join("; ")}</p>}
+          {plan.omitted.length > 0 && <p className="cd-dim cd-small">{plan.omitted.length} action(s) omitted: {plan.omitted.map((o) => `${o.name ?? "item"} (${o.reason})`).join("; ")}</p>}
         </div>
       )}
-      {errand?.notes.map((note, index) => <p key={index} className="muted deck-foot">{note}</p>)}
-    </article>
+      {errand?.notes.map((note, index) => <p key={index} className="cd-dim cd-small cd-note">{note}</p>)}
+    </section>
   );
 }
 
-function WinSection({ title, section }: { title: string; section: DeckWinSection | undefined }) {
-  return (
-    <div className="deck-win">
-      <div className="deck-card-head">
-        <h3>{title}</h3>
-        <Evidence state={section?.state ?? "UNKNOWN"} />
+function IntelSection({ title, section }: { title: string; section: DeckWinSection | undefined }) {
+  const items = section?.items ?? [];
+  const state = section?.state ?? "UNKNOWN";
+  if (items.length === 0) {
+    return (
+      <div className="cd-intel-row">
+        <div className="cd-intel-line">
+          <span className="cd-intel-title">{title}</span>
+          <span className="cd-count cd-count-zero">{section ? 0 : "—"}</span>
+          <Pip state={state} />
+        </div>
+        <p className="cd-dim cd-small">{section?.reason ?? "Unknown"}</p>
       </div>
-      {!section || section.items.length === 0 ? (
-        <p className="muted">{section?.reason ?? "Unknown"}</p>
-      ) : (
-        <ul className="deck-list">
-          {section.items.map((item, index) => (
-            <li key={index}>
+    );
+  }
+  return (
+    <div className="cd-intel-row cd-intel-hot">
+      <div className="cd-intel-line">
+        <span className="cd-intel-title">{title}</span>
+        <span className="cd-count cd-count-hot">{items.length}</span>
+        <Pip state={state} />
+      </div>
+      <ul className="cd-intel-items">
+        {items.map((item, index) => (
+          <li key={index}>
+            <div className="cd-intel-item-title">
               {item.title}
-              {item.holder && <span className="muted"> · held by {item.holder.name} ({item.holder.realm})</span>}
-              {item.detail && <div className="muted deck-foot">{item.detail}</div>}
-            </li>
-          ))}
-        </ul>
-      )}
+              {item.holder && <span className="cd-holder">held by {item.holder.name} · {item.holder.realm}</span>}
+              {item.evidence !== state && <Pip state={item.evidence} />}
+            </div>
+            {item.detail && <div className="cd-dim cd-small">{item.detail}</div>}
+          </li>
+        ))}
+      </ul>
+      {section?.reason && <p className="cd-dim cd-small">{section.reason}</p>}
     </div>
   );
 }
 
-function WaitingCard({ waiting }: { waiting: CommandDeckPayload["waiting"] }) {
+function WaitingPanel({ waiting }: { waiting: CommandDeckPayload["waiting"] }) {
+  const total = waiting ? [waiting.gear, waiting.crafted, waiting.trainer, waiting.recipes].reduce((sum, s) => sum + s.items.length, 0) : 0;
   return (
-    <article className="deck-card">
-      <header className="deck-card-head">
-        <h2>Waiting on Your Account</h2>
-      </header>
-      <WinSection title="Gear upgrades" section={waiting?.gear} />
-      <WinSection title="Crafted upgrades" section={waiting?.crafted} />
-      <WinSection title="Trainer" section={waiting?.trainer} />
-      <WinSection title="Learnable recipes" section={waiting?.recipes} />
-    </article>
+    <section className="cd-panel">
+      <PanelHead index="03" title="Waiting on Your Account" aside={<span className={total ? "cd-count cd-count-hot" : "cd-count"}>{total}</span>} />
+      <IntelSection title="Gear upgrades" section={waiting?.gear} />
+      <IntelSection title="Crafted upgrades" section={waiting?.crafted} />
+      <IntelSection title="Trainer" section={waiting?.trainer} />
+      <IntelSection title="Learnable recipes" section={waiting?.recipes} />
+    </section>
   );
 }
 
+function PulsePanel({ pulse, now, onOpenCharacter }: { pulse: CommandDeckPayload["pulse"]; now: number; onOpenCharacter: (k: string) => void }) {
+  return (
+    <section className="cd-panel">
+      <PanelHead index="04" title="Account Pulse" state="DERIVED" />
+      {pulse.length === 0 ? (
+        <p className="cd-dim cd-small cd-note">No recent changes recorded for this version.</p>
+      ) : (
+        <ol className="cd-ticker">
+          {pulse.map((item, index) => (
+            <li key={`${item.identityKey}-${item.observedAt ?? index}`}>
+              <span className="cd-ticker-time">{item.observedAt !== undefined ? formatAgeSeconds(now - item.observedAt) : "time ?"}</span>
+              <span className="cd-ticker-body">
+                <button type="button" className="cd-ticker-name" onClick={() => onOpenCharacter(item.identityKey)}>{item.characterName}</button>
+                <span className="cd-dim"> {item.realm}</span>
+                <span className="cd-ticker-summary">{item.summary.join(" · ")}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

@@ -55,3 +55,71 @@ export function shouldPoll(hidden: boolean): boolean {
 export function deckIsEmpty(payload: CommandDeckPayload | undefined): boolean {
   return !payload || payload.state === "EMPTY" || !payload.active;
 }
+
+/** WoW class colours, used only as a subtle identity accent on the Active Pilot. */
+export const CLASS_COLORS: Readonly<Record<string, string>> = {
+  WARRIOR: "#c79c6e",
+  PALADIN: "#f58cba",
+  HUNTER: "#abd473",
+  ROGUE: "#fff569",
+  PRIEST: "#f0f0f0",
+  DEATHKNIGHT: "#c41e3a",
+  SHAMAN: "#0070de",
+  MAGE: "#69ccf0",
+  WARLOCK: "#9482c9",
+  MONK: "#00ff98",
+  DRUID: "#ff7c0a",
+  DEMONHUNTER: "#a330c9",
+  EVOKER: "#33937f",
+};
+
+export function classColor(className: string | undefined): string {
+  if (!className) return "#8b95a7";
+  return CLASS_COLORS[className.toUpperCase().replace(/[^A-Z]/g, "")] ?? "#8b95a7";
+}
+
+export interface CoinParts { gold: number; silver: number; copper: number; negative: boolean }
+
+/** Splits a copper amount into coin denominations. Callers must not pass unknown values. */
+export function coinParts(copper: number): CoinParts {
+  const abs = Math.abs(Math.trunc(copper));
+  return { gold: Math.floor(abs / 10000), silver: Math.floor((abs % 10000) / 100), copper: abs % 100, negative: copper < 0 };
+}
+
+export interface BagGauge {
+  state: "KNOWN" | "UNKNOWN";
+  used?: number;
+  free?: number;
+  total?: number;
+  /** Percentage of slots in use, 0–100. */
+  usedPercent?: number;
+  pressure: "TIGHT" | "OK" | "UNKNOWN";
+  threshold?: number;
+}
+
+/** Proportional bag gauge. Unknown slot counts produce an UNKNOWN gauge, never an empty or full bar. */
+export function bagGauge(bags: { freeSlots?: number; totalSlots?: number; pressure: "TIGHT" | "OK" | "UNKNOWN"; pressureThreshold?: number } | undefined): BagGauge {
+  if (!bags || bags.pressure === "UNKNOWN" || bags.freeSlots === undefined || bags.totalSlots === undefined || bags.totalSlots <= 0) {
+    return { state: "UNKNOWN", pressure: "UNKNOWN" };
+  }
+  const free = Math.max(0, Math.min(bags.freeSlots, bags.totalSlots));
+  const used = bags.totalSlots - free;
+  return {
+    state: "KNOWN",
+    used,
+    free,
+    total: bags.totalSlots,
+    usedPercent: Math.round((used / bags.totalSlots) * 1000) / 10,
+    pressure: bags.pressure,
+    ...(bags.pressureThreshold !== undefined ? { threshold: bags.pressureThreshold } : {}),
+  };
+}
+
+export type ErrandStop = "VENDOR" | "MAILBOX" | "BAGS_GEAR";
+
+/** Groups errand actions into the runbook stops: Vendor, Mailbox, Bags & Gear. */
+export function errandStopFor(kind: string): ErrandStop {
+  if (kind === "VENDOR") return "VENDOR";
+  if (kind === "MAIL") return "MAILBOX";
+  return "BAGS_GEAR";
+}

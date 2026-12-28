@@ -166,6 +166,22 @@ export default function App() {
       ? (route.from && route.from !== "detail" ? route.from : "characters")
       : route.view;
 
+  // Cockpit mode: the Command Deck renders full-bleed with its own command rail,
+  // outside the dashboard header, version tabs and view-tab shell.
+  if (route.view === "deck") {
+    return (
+      <CommandDeck
+        version={activeVersion}
+        pinnedIdentityKey={route.pinnedIdentityKey}
+        refreshTick={refreshTick}
+        onPin={(identityKey) => navigate(patchRoute(route, { view: "deck", pinnedIdentityKey: identityKey }))}
+        onOpenCharacter={openCharacter}
+        onExit={() => navigate(patchRoute(route, { view: "overview" }))}
+        onSwitchVersion={(version) => navigate(patchRoute(defaultRoute(version), { view: "deck", pinnedIdentityKey: undefined }))}
+      />
+    );
+  }
+
   return (
     <div className="app" style={{ ["--accent" as string]: accent }}>
       <header className="app-header">
@@ -296,7 +312,7 @@ export default function App() {
                 )}
               </div>
 
-              {route.view === "shared" || route.view === "allocation" || route.view === "projects" || route.view === "deck" ? null : scoped && scoped.isRealmScoped ? (
+              {route.view === "shared" || route.view === "allocation" || route.view === "projects" ? null : scoped && scoped.isRealmScoped ? (
                 <div className="realm-selector">
                   <span className="realm-selector-label">Realm:</span>
                   {scoped.availableRealms.map((realm) => (
@@ -316,15 +332,6 @@ export default function App() {
               ) : null}
             </div>
 
-            {route.view === "deck" && (
-              <CommandDeck
-                version={activeVersion}
-                pinnedIdentityKey={route.pinnedIdentityKey}
-                refreshTick={refreshTick}
-                onPin={(identityKey) => navigate(patchRoute(route, { view: "deck", pinnedIdentityKey: identityKey }))}
-                onOpenCharacter={openCharacter}
-              />
-            )}
             {route.view === "allocation" && <AllocationTab activeVersion={activeVersion} refreshTick={refreshTick} />}
             {route.view === "projects" && <ErpProjectsWorkbench version={activeVersion} refreshTick={refreshTick} characters={facts?.characters ?? []} onRefresh={refresh} />}
             {scoped && route.view === "gear-review" && activeVersion === "forever" && <ForeverGearReview characters={scoped.characters} refreshTick={refreshTick} onOpenCharacter={openCharacter} />}
@@ -339,10 +346,10 @@ export default function App() {
                 onOpenCharacter={openCharacter}
               />
             )}
-            {route.view !== "shared" && route.view !== "research" && route.view !== "allocation" && route.view !== "projects" && route.view !== "deck" && factsLoad.state.status === "error" && (
+            {route.view !== "shared" && route.view !== "research" && route.view !== "allocation" && route.view !== "projects" && factsLoad.state.status === "error" && (
               <ErrorNotice error={factsLoad.state.error} onRetry={factsLoad.retry} />
             )}
-            {route.view !== "shared" && route.view !== "research" && route.view !== "allocation" && route.view !== "projects" && route.view !== "deck" && !scoped && factsLoad.state.status === "loading" && <div className="loading">Loading…</div>}
+            {route.view !== "shared" && route.view !== "research" && route.view !== "allocation" && route.view !== "projects" && !scoped && factsLoad.state.status === "loading" && <div className="loading">Loading…</div>}
             {scoped && route.view === "overview" && <AccountOverview scoped={scoped} onOpenCharacter={openCharacter} onOpenProfessions={openProfessions} />}
             {scoped && route.view === "characters" && (
               <CharactersRoster
