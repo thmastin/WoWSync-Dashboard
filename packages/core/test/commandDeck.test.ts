@@ -189,3 +189,59 @@ test("building the deck is read-only", () => {
     assert.equal(JSON.stringify(store.listCharacters("forever")), before);
   } finally { store.close(); }
 });
+
+test("Forever snapshot with unknown realm preserves sidecar GUID, quests, errand plan, and gear allocation", () => {
+  const store = new SqliteSnapshotStore(":memory:");
+  try {
+    const makeSidecar = (generatedAt: number, active: Array<{ questID: number; title: string }>, completedIds: number[]) => ({
+      clientProfile: "Forever:1.60.1:71619:16001",
+      name: "Hallo",
+      realm: "",
+      generatedAt,
+      sourceCharacterGuid: "Player-7055-00A71580",
+      quests: {
+        observedAt: generatedAt,
+        completeness: "complete",
+        data: {
+          formatVersion: 1,
+          clientFamily: "Forever",
+          clientProfile: "Forever:1.60.1:71619:16001",
+          source: "C_QuestLog",
+          observedAt: generatedAt,
+          activeState: "OBSERVED",
+          activeCompleteness: "complete",
+          active,
+          completedHistory: { state: "OBSERVED", questIDs: completedIds, returnedCount: completedIds.length },
+        },
+      },
+      bags: {
+        observedAt: generatedAt,
+        completeness: "complete",
+        data: { containers: [{ id: 0, capacity: 20, slots: {} }] },
+      },
+    });
+    const t1 = NOW - 600;
+    const t2 = NOW - 60;
+    const text1 = buildWowSyncExport({
+      generatedAt: t1,
+      character: foreverChar("Hallo", { realm: "?", surname: "Ashwick", level: 31, clientBuild: "71619" }),
+      bags: bags(10, 20, [{ itemRef: "item:2592", name: "Wool Cloth", qty: 5 }]),
+    });
+    const text2 = buildWowSyncExport({
+      generatedAt: t2,
+      character: foreverChar("Hallo", { realm: "?", surname: "Ashwick", level: 31, clientBuild: "71619" }),
+      bags: bags(9, 20, [{ itemRef: "item:2592", name: "Wool Cloth", qty: 7 }]),
+    });
+    store.importSnapshot(text1, { foreverGearObservation: makeSidecar(t1, [{ questID: 1001, title: "Bathran's Hair" }], [5, 9]) });
+    store.importSnapshot(text2, { foreverGearObservation: makeSidecar(t2, [{ questID: 1001, title: "Bathran's Hair" }, { questID: 1002, title: "Orendil's Cure" }], [5, 9, 12]) });
+
+    const deck = buildCommandDeck(store, { version: "forever" }, NOW);
+    assert.equal(deck.state, "OK");
+    assert.equal(deck.active?.realm, "unknown-realm");
+    assert.equal(deck.errand?.state, "DERIVED", "errand plan resolves character GUID even when Forever realm is unknown");
+    assert.equal(deck.waiting?.gear.state, "DERIVED", "gear upgrades resolve character GUID even when Forever realm is unknown");
+    assert.equal(deck.session?.quests?.state, "COMPARED", "structured quests sidecar survives unknown realm");
+    assert.deepEqual(deck.session?.quests?.newActive?.map((q) => q.name), ["Orendil's Cure"]);
+    assert.deepEqual(deck.session?.quests?.newlyCompleted, [12]);
+  } finally { store.close(); }
+});

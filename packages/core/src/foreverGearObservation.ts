@@ -77,8 +77,11 @@ function equipmentEnchantLabel(item: Record<string, unknown>, fallback?: string)
 export function normalizeForeverStructuredObservation(value: unknown, version: VersionOrUnknown, name?: string, realm?: string, generatedAt?: number): ForeverStructuredObservation | undefined {
   if (version !== "forever" || !value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const v = value as Record<string, unknown>;
-  if (!isForeverProfile(v.clientProfile) || typeof v.name !== "string" || typeof v.realm !== "string" || !Number.isSafeInteger(v.generatedAt)) return undefined;
-  if (name?.toLocaleLowerCase() !== v.name.toLocaleLowerCase() || realm?.toLocaleLowerCase() !== v.realm.toLocaleLowerCase() || generatedAt !== v.generatedAt) return undefined;
+  const obsRealm = typeof v.realm === "string" ? v.realm : v.realm === undefined ? "" : undefined;
+  if (!isForeverProfile(v.clientProfile) || typeof v.name !== "string" || obsRealm === undefined || !Number.isSafeInteger(v.generatedAt)) return undefined;
+  const normalizedRealm = (realm ?? "").trim().toLocaleLowerCase();
+  const normalizedObsRealm = obsRealm.trim().toLocaleLowerCase();
+  if (name?.toLocaleLowerCase() !== v.name.toLocaleLowerCase() || normalizedRealm !== normalizedObsRealm || generatedAt !== v.generatedAt) return undefined;
   const section = (key: string): Record<string, unknown> | undefined => {
     const raw = v[key];
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
@@ -155,7 +158,7 @@ export function normalizeForeverStructuredObservation(value: unknown, version: V
       });
     });
   return {
-    clientProfile: v.clientProfile as ForeverStructuredObservation["clientProfile"], name: v.name, realm: v.realm, generatedAt: v.generatedAt as number,
+    clientProfile: v.clientProfile as ForeverStructuredObservation["clientProfile"], name: v.name, realm: obsRealm, generatedAt: v.generatedAt as number,
     ...(typeof v.race === "string" && v.race.trim() ? { race: v.race.trim() } : {}),
     ...(typeof v.sourceCharacterGuid === "string" && v.sourceCharacterGuid.length > 0 ? { sourceCharacterGuid: v.sourceCharacterGuid } : {}),
     ...(v.sourceCharacterGuidConflict === true ? { sourceCharacterGuidConflict: true } : {}),

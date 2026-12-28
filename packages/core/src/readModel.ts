@@ -1259,9 +1259,10 @@ export class DashboardReadModel {
       const profile = snapshot.parsed.character;
       const allowed = isForeverClient(profile);
       const structured = snapshot.parsed.foreverGearObservation;
+      const structuredRealm = structured?.realm.trim() || "unknown-realm";
       const structuredIdentityMatches = structured !== undefined
         && structured.name.toLocaleLowerCase() === character.name.toLocaleLowerCase()
-        && structured.realm.toLocaleLowerCase() === character.realm.toLocaleLowerCase()
+        && structuredRealm.toLocaleLowerCase() === character.realm.toLocaleLowerCase()
         && structured.generatedAt === snapshot.generatedAt;
       const section = allowed && structuredIdentityMatches ? structured?.quests : undefined;
       const observation = buildForeverQuestObservation({

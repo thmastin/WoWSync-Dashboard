@@ -15,6 +15,15 @@ test("Forever structured sidecar is isolated by version, identity, profile, and 
   assert.equal(normalizeForeverStructuredObservation(sidecar, "forever", "Other", "Hallo", 99), undefined);
   assert.equal(normalizeForeverStructuredObservation(sidecar, "forever", "Hero", "Hallo", 98), undefined);
   assert.equal(normalizeForeverStructuredObservation({ ...sidecar, clientProfile: "Retail" }, "forever", "Hero", "Hallo", 99), undefined);
+  // Forever builds where GetRealmName() returns nil export Realm: ? (parsed realm undefined) and sidecar realm "".
+  const unknownRealmSidecar = { ...sidecar, realm: "" };
+  const keptUnknownRealm = normalizeForeverStructuredObservation(unknownRealmSidecar, "forever", "Hero", undefined, 99);
+  assert.equal(keptUnknownRealm?.sourceCharacterGuid, "Player-1-HERO");
+  assert.equal(keptUnknownRealm?.realm, "");
+  assert.equal(normalizeForeverStructuredObservation({ ...sidecar, realm: undefined }, "forever", "Hero", undefined, 99)?.sourceCharacterGuid, "Player-1-HERO");
+  // A known realm on one side and missing realm on the other must still fail closed.
+  assert.equal(normalizeForeverStructuredObservation(unknownRealmSidecar, "forever", "Hero", "Hallo", 99), undefined);
+  assert.equal(normalizeForeverStructuredObservation(sidecar, "forever", "Hero", undefined, 99), undefined);
 });
 
 test("synthetic Forever active-pet sidecar preserves observed identity, original freshness, and LAST_SEEN", () => {
