@@ -115,3 +115,19 @@ test("ERP project workbench routes independently within each supported version",
     assert.ok(sameRoute(route, again));
   }
 });
+
+test("command deck route round-trips with and without a pinned character", () => {
+  const auto = parseHash("#/forever/deck", "retail");
+  assert.equal(auto.view, "deck");
+  assert.equal(auto.pinnedIdentityKey, undefined);
+  assert.equal(formatHash(auto), "#/forever/deck");
+  const pinned = parseHash("#/forever/deck?c=forever%3A%3Arealm%3A%3Ahallo%3A%3Aemberstone", "retail");
+  assert.equal(pinned.pinnedIdentityKey, "forever::realm::hallo::emberstone");
+  assert.ok(sameRoute(pinned, parseHash(formatHash(pinned), "retail")));
+  const unpinned = patchRoute(pinned, { view: "deck", pinnedIdentityKey: undefined });
+  assert.equal(unpinned.pinnedIdentityKey, undefined);
+  const kept = patchRoute(pinned, { realm: "X" });
+  assert.equal(kept.pinnedIdentityKey, "forever::realm::hallo::emberstone");
+  const left = patchRoute(pinned, { view: "overview" });
+  assert.equal(left.pinnedIdentityKey, undefined);
+});

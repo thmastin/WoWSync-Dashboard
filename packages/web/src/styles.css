@@ -1492,3 +1492,52 @@ button.roster-name-link {
 @media (max-width: 760px) { .erp-player-projects { grid-template-columns: 1fr; gap: 12px; } .erp-player-project-nav ul { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } .erp-player-steps li { grid-template-columns: 24px minmax(0, 1fr); } .erp-player-steps .erp-player-state { grid-column: 2; justify-self: start; } }
 
 .modal-wide { max-width: min(960px, 96vw); max-height: 90vh; overflow-y: auto; }
+
+/* Command Deck: glanceable second-monitor live view. */
+.command-deck { display: flex; flex-direction: column; gap: 14px; }
+.view-tabs button { white-space: nowrap; }
+.deck-topbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+}
+.deck-follow, .deck-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.deck-picker { display: flex; align-items: center; gap: 6px; }
+.deck-picker select { max-width: 320px; background: var(--bg-panel-raised); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 8px; }
+.deck-toggle.on { border-color: var(--good); color: var(--good); }
+.deck-freshness { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.deck-freshness-recent { color: var(--good); }
+.deck-freshness-stale { color: var(--warn); }
+.deck-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+.deck-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.deck-card h2 { margin: 0; font-size: 1.05rem; color: var(--gold); }
+.deck-card h3 { margin: 0; font-size: 0.92rem; }
+.deck-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.deck-pilot-name { font-size: 1.5rem; font-weight: 600; }
+.deck-stats { display: grid; gap: 8px; margin: 12px 0; }
+.deck-stats div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--border); padding-bottom: 4px; }
+.deck-stats dt { color: var(--text-muted); }
+.deck-stats dd { margin: 0; text-align: right; }
+.deck-evidence { font-size: 0.68rem; letter-spacing: 0.06em; border: 1px solid var(--border-strong); border-radius: 4px; padding: 1px 5px; color: var(--text-muted); }
+.deck-evidence-observed { color: var(--good); border-color: var(--good); }
+.deck-evidence-derived { color: var(--accent); border-color: var(--accent); }
+.deck-evidence-last_seen { color: var(--warn); border-color: var(--warn); }
+.deck-pill { display: inline-block; font-size: 0.75rem; border-radius: 999px; padding: 0 7px; margin-left: 8px; border: 1px solid var(--border-strong); }
+.deck-pill.warn { color: var(--warn); border-color: var(--warn); }
+.deck-pill.ok { color: var(--good); border-color: var(--good); }
+.deck-deltas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.deck-delta { display: flex; flex-direction: column; background: var(--bg-panel-raised); border-radius: 6px; padding: 6px 10px; }
+.deck-delta strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.deck-tone-up { color: var(--good); }
+.deck-tone-down { color: var(--bad); }
+.deck-tone-unknown { color: var(--text-muted); font-weight: 500; font-size: 0.95rem !important; }
+.deck-list { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 5px; }
+.deck-line, .deck-sub { margin: 6px 0; }
+.deck-foot { font-size: 0.82rem; margin: 4px 0; }
+.deck-link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.deck-note { color: var(--warn); margin: 0; }
+.deck-error { color: var(--bad); margin: 0; }
+.deck-bagplan pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; white-space: pre-wrap; font-size: 0.85rem; margin: 0; }
+.deck-details summary { cursor: pointer; color: var(--text-muted); }
+.deck-win { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.deck-attention li { color: var(--warn); }
+@media (max-width: 760px) { .deck-grid { grid-template-columns: 1fr; } }

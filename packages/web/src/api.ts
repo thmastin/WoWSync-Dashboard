@@ -471,3 +471,11 @@ export interface ForeverCopilotApiAnswer {
 export function askForeverCopilot(question: string, options: RequestOptions = {}): Promise<ForeverCopilotApiAnswer> {
   return request<ForeverCopilotApiAnswer>("/api/versions/forever/copilot", { method: "POST", body: JSON.stringify({ question }) }, options);
 }
+
+export function fetchCommandDeck(version: VersionOrUnknown, identityKey?: string, signal?: AbortSignal): Promise<import("@wowsync-dashboard/core/commandDeck.ts").CommandDeckPayload> {
+  const qs = identityKey ? `?identityKey=${encodeURIComponent(identityKey)}` : "";
+  return request(`/api/versions/${encodeURIComponent(version)}/command-deck${qs}`, undefined, {
+    signal,
+    validate: (body) => isRecord(body) && typeof body.state === "string" && Array.isArray(body.roster),
+  });
+}

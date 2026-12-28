@@ -7,13 +7,14 @@
 //   #/<version>/shared                 (Retail-only; patchRoute moves it to retail)
 //   #/<version>/allocation             (Retail-only; patchRoute moves it to retail)
 //   #/<version>/items?q=&realm=&storage=&bound=
+//   #/<version>/deck[?c=<identityKey>]   (Command Deck; c pins a character, absent = auto-follow)
 //   #/<version>/c/<identityKey>[/snapshot/<id>]?from=overview|characters|...
 // localStorage keeps only the last version, used when the hash is empty.
 
 import type { VersionOrUnknown } from "./types.ts";
 import { WOW_VERSIONS } from "./versions.ts";
 
-export type RouteView = "overview" | "characters" | "economy" | "professions" | "shared" | "items" | "research" | "allocation" | "gear-review" | "projects" | "detail";
+export type RouteView = "overview" | "characters" | "economy" | "professions" | "shared" | "items" | "research" | "allocation" | "gear-review" | "projects" | "deck" | "detail";
 
 export interface AppRoute {
   version: VersionOrUnknown;
@@ -34,10 +35,12 @@ export interface AppRoute {
   storageFilter: string;
   /** Items: bound | unbound | "" (all). */
   boundFilter: string;
+  /** Command Deck: pinned character identityKey. Absent = auto-follow the newest synced character. */
+  pinnedIdentityKey?: string;
 }
 
-const VIEWS = new Set<RouteView>(["overview", "characters", "economy", "professions", "shared", "items", "research", "allocation", "gear-review", "projects", "detail"]);
-const TAB_VIEWS = new Set<RouteView>(["overview", "characters", "economy", "professions", "shared", "items", "research", "allocation", "gear-review", "projects"]);
+const VIEWS = new Set<RouteView>(["overview", "characters", "economy", "professions", "shared", "items", "research", "allocation", "gear-review", "projects", "deck", "detail"]);
+const TAB_VIEWS = new Set<RouteView>(["overview", "characters", "economy", "professions", "shared", "items", "research", "allocation", "gear-review", "projects", "deck"]);
 
 export function isVersion(value: string): value is VersionOrUnknown {
   return (WOW_VERSIONS as string[]).includes(value) || value === "unknown-version";
@@ -107,6 +110,10 @@ export function parseHash(hash: string, fallbackVersion: VersionOrUnknown): AppR
   if (!VIEWS.has(segment)) {
     return { ...base, view: "overview" };
   }
+  if (segment === "deck") {
+    const pinned = query.get("c");
+    return { ...base, view: "deck", ...(pinned && pinned.trim() ? { pinnedIdentityKey: pinned } : {}) };
+  }
   // Shared storage is Retail-only in the UI; keep the route but App can coerce.
   return { ...base, view: segment };
 }
@@ -132,6 +139,7 @@ export function formatHash(route: AppRoute): string {
   if (route.bankMissing) params.set("bank", "missing");
   if (route.storageFilter === "bags" || route.storageFilter === "bank") params.set("storage", route.storageFilter);
   if (route.boundFilter === "bound" || route.boundFilter === "unbound") params.set("bound", route.boundFilter);
+  if (route.view === "deck" && route.pinnedIdentityKey) params.set("c", route.pinnedIdentityKey);
   const qs = params.toString();
   return qs ? `#${path}?${qs}` : `#${path}`;
 }
@@ -143,6 +151,8 @@ export function sameRoute(a: AppRoute, b: AppRoute): boolean {
 /** Apply a partial update without dropping filters/realm unless cleared explicitly. */
 export function patchRoute(current: AppRoute, patch: Partial<AppRoute>): AppRoute {
   const next: AppRoute = { ...current, ...patch };
+  if (next.view !== "deck") next.pinnedIdentityKey = undefined;
+  else if ("pinnedIdentityKey" in patch) next.pinnedIdentityKey = patch.pinnedIdentityKey || undefined;
   if (patch.view && patch.view !== "detail") {
     next.identityKey = undefined;
     next.snapshotId = undefined;

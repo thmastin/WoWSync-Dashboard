@@ -28,6 +28,7 @@ import { registerMailSettingsRoutes } from "./mailSettingsRoutes.ts";
 import { registerErpProjectRoutes } from "./erpProjectRoutes.ts";
 import { registerErpChangeProposalRoutes } from "./erpChangeProposalRoutes.ts";
 import { registerCopilotRoutes } from "./copilotRoutes.ts";
+import { registerCommandDeckRoutes } from "./commandDeckRoutes.ts";
 import { ForeverKnowledgeStore } from "@wowsync-dashboard/core/foreverKnowledgeStore.ts";
 import { ForeverPriceStore } from "@wowsync-dashboard/core/foreverPriceStore.ts";
 
@@ -83,6 +84,7 @@ export function createApp(store: SnapshotStore, port: number, webDistDir?: strin
   registerErpProjectRoutes(app, store);
   registerCopilotRoutes(app, store, options.foreverKnowledgePath ? new ForeverKnowledgeStore(options.foreverKnowledgePath) : undefined, options.foreverPricesPath ? new ForeverPriceStore(options.foreverPricesPath) : undefined);
   registerErpChangeProposalRoutes(app, store, selfOrigin);
+  registerCommandDeckRoutes(app, store);
 
   app.get("/api/versions", (_req, res) => {
     const summaries = store.listVersions();
